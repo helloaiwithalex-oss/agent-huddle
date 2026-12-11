@@ -927,9 +927,43 @@ struct Blob: View {
 struct DragHandle: NSViewRepresentable {
     final class V: NSView {
         override func mouseDown(with event: NSEvent) { window?.performDrag(with: event) }
+        override func resetCursorRects() { addCursorRect(bounds, cursor: .openHand) }
     }
     func makeNSView(context: Context) -> NSView { V() }
     func updateNSView(_ nsView: NSView, context: Context) {}
+}
+
+/// Drags the panel with the mouse, or runs `tap` when the mouse is let go without moving (a plain click).
+/// Moves by the mouse's screen position, since the view's own coordinates move along with the panel.
+struct MovesPanel: ViewModifier {
+    var tap: () -> Void = {}
+    @State private var startMouse: NSPoint?
+    @State private var startOrigin = NSPoint.zero
+    @State private var moved = false
+
+    func body(content: Content) -> some View {
+        content
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .global)
+                .onChanged { _ in
+                    guard let panel = (NSApp.delegate as? AppDelegate)?.panel else { return }
+                    let m = NSEvent.mouseLocation
+                    guard let s = startMouse else { startMouse = m; startOrigin = panel.frame.origin; moved = false; return }
+                    let dx = m.x - s.x, dy = m.y - s.y
+                    if !moved && hypot(dx, dy) < 3 { return }
+                    moved = true
+                    panel.setFrameOrigin(NSPoint(x: startOrigin.x + dx, y: startOrigin.y + dy))
+                }
+                .onEnded { _ in
+                    if !moved { tap() }
+                    startMouse = nil
+                    moved = false
+                })
+    }
+}
+
+extension View {
+    func movesPanel(tap: @escaping () -> Void = {}) -> some View { modifier(MovesPanel(tap: tap)) }
 }
 
 struct Pill: View {
@@ -1432,7 +1466,7 @@ struct Root: View {
             }
             ForEach(store.shown) { a in
                 Blob(mood: a.mood, color: a.color, seed: a.seed, size: 30)
-                    .onTapGesture { store.pickedAction = nil; store.openId = a.id; store.collapsed = false }
+                    .movesPanel { store.pickedAction = nil; store.openId = a.id; store.collapsed = false }
             }
             if store.needsYouCount > 0 {
                 Text("\(store.needsYouCount)").font(.system(size: 10, weight: .heavy)).foregroundColor(.black)
@@ -1441,7 +1475,7 @@ struct Root: View {
             IconButton(symbol: "chevron.down") { store.collapsed = false }
         }
         .padding(.leading, 8).padding(.trailing, 6).padding(.vertical, 4)
-        .background(DragHandle())
+        .movesPanel()  // the whole collapsed row drags the panel; a blob still opens on a plain click
     }
 }
 
