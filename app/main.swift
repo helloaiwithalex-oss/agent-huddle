@@ -164,6 +164,9 @@ final class Store: ObservableObject {
     @Published var muted = UserDefaults.standard.bool(forKey: "muted") {
         didSet { UserDefaults.standard.set(muted, forKey: "muted") }
     }
+    @Published var christmas = UserDefaults.standard.bool(forKey: "christmas") {
+        didSet { UserDefaults.standard.set(christmas, forKey: "christmas") }
+    }
     var held: [String: NWConnection] = [:]  // ask id -> the hook request waiting for your click
     @Published var openId: String?  // agent shown in the big live view
     @Published var pickedAction: String?  // action picked in that view (nil = follow the latest)
@@ -845,6 +848,7 @@ struct Blob: View {
     let seed: Double
     var size: CGFloat = 52
     @ObservedObject private var vis = visibility
+    @Environment(\.christmas) private var christmas
 
     var body: some View {
         TimelineView(.periodic(from: clockStart, by: !vis.on ? 3600 : mood == .working || mood == .needsYou ? 1.0 / 20 : 1.0 / 5)) { tl in
@@ -909,6 +913,7 @@ struct Blob: View {
         if mood == .working, t.truncatingRemainder(dividingBy: 0.6) < 0.35 {
             b.fill(Path(CGRect(x: 18.5, y: 34, width: 9, height: 2)), with: .color(ink.opacity(0.85)))
         }
+        if christmas { santaHat(&b, sway: mood == .working || alert ? sin(t * 6) * 1.2 : 0) }
         if mood == .done {
             let z = (t * 0.6).truncatingRemainder(dividingBy: 1)
             ctx.draw(Text("z").font(.system(size: 9 + z * 4, weight: .bold, design: .monospaced)).foregroundColor(.white.opacity(0.7 * (1 - z))),
@@ -919,6 +924,86 @@ struct Blob: View {
             ctx.fill(rr(36.5, y - 7.5, 15, 15, 3), with: .color(lime))
             ctx.draw(Text("?").font(.system(size: 11, weight: .heavy, design: .monospaced)).foregroundColor(.black), at: CGPoint(x: 44, y: y))
         }
+    }
+}
+
+// MARK: - Christmas mode (snowflake button in the header)
+
+struct ChristmasKey: EnvironmentKey { static let defaultValue = false }
+extension EnvironmentValues {
+    var christmas: Bool {
+        get { self[ChristmasKey.self] }
+        set { self[ChristmasKey.self] = newValue }
+    }
+}
+
+/// Drawn in the bot's own space, so it hops and squashes with it. The tip flops left: "?" and z are on the right.
+func santaHat(_ ctx: inout GraphicsContext, sway: Double) {
+    let tip = CGPoint(x: 10.5 + sway, y: 5)
+    var cone = Path()
+    cone.move(to: CGPoint(x: 14, y: 10))
+    cone.addQuadCurve(to: tip, control: CGPoint(x: 15, y: 1))
+    cone.addQuadCurve(to: CGPoint(x: 38, y: 10), control: CGPoint(x: 30, y: -9))
+    cone.closeSubpath()
+    ctx.fill(cone, with: .color(rgb(0xe0323c)))
+    let white = GraphicsContext.Shading.color(rgb(0xf7f7f7))
+    ctx.fill(Path(roundedRect: CGRect(x: 11, y: 8, width: 30, height: 5.5), cornerRadius: 2.75, style: .continuous), with: white)
+    ctx.fill(Path(ellipseIn: CGRect(x: tip.x - 3, y: tip.y - 2.5, width: 6, height: 6)), with: white)
+}
+
+/// A wire of bulbs under the header; every other bulb lights up in turn.
+struct FairyLights: View {
+    @ObservedObject private var vis = visibility
+    private let colors = [rgb(0xff4d4d), rgb(0x3fd67a), rgb(0xffd23f), rgb(0x5aa2ff)]
+
+    var body: some View {
+        TimelineView(.periodic(from: clockStart, by: vis.on ? 0.8 : 3600)) { tl in
+            let beat = Int(tl.date.timeIntervalSinceReferenceDate / 0.8)
+            Canvas { ctx, size in
+                let spans = max(1, Int(size.width / 72)), perSpan = 4
+                let w = size.width / CGFloat(spans)
+                var wire = Path()
+                wire.move(to: CGPoint(x: 0, y: 1))
+                for s in 0..<spans {
+                    wire.addQuadCurve(to: CGPoint(x: CGFloat(s + 1) * w, y: 1), control: CGPoint(x: (CGFloat(s) + 0.5) * w, y: 11))
+                }
+                ctx.stroke(wire, with: .color(.white.opacity(0.25)), lineWidth: 1)
+                for i in 0..<(spans * perSpan) {
+                    let u = (CGFloat(i % perSpan) + 0.5) / CGFloat(perSpan)
+                    let at = CGPoint(x: (CGFloat(i / perSpan) + u) * w, y: 1 + 20 * u * (1 - u) + 3)  // just under the wire
+                    let lit = (i + beat) % 2 == 0
+                    let c = colors[i % colors.count]
+                    if lit { ctx.fill(Path(ellipseIn: CGRect(x: at.x - 5, y: at.y - 5, width: 10, height: 10)), with: .color(c.opacity(0.22))) }
+                    ctx.fill(Path(ellipseIn: CGRect(x: at.x - 2, y: at.y - 2.5, width: 4, height: 5.5)), with: .color(c.opacity(lit ? 1 : 0.4)))
+                }
+            }
+        }
+        .frame(height: 15)
+        .allowsHitTesting(false)
+    }
+}
+
+/// Faint flakes falling behind the rows. Each flake's path comes from its number and the clock, so nothing is stored.
+struct Snow: View {
+    @ObservedObject private var vis = visibility
+    @Environment(\.accessibilityReduceMotion) private var still
+
+    var body: some View {
+        TimelineView(.periodic(from: clockStart, by: vis.on && !still ? 1.0 / 10 : 3600)) { tl in
+            let t = tl.date.timeIntervalSinceReferenceDate
+            Canvas { ctx, size in
+                func frac(_ x: Double) -> Double { x - x.rounded(.down) }
+                for i in 0..<min(70, max(8, Int(size.width * size.height / 2600))) {
+                    let k = Double(i)
+                    let a = frac(k * 0.618034), b = frac(k * 0.754878), c = frac(k * 0.569840)
+                    let d = 1.6 + c * 2
+                    let y = frac(b + t * (9 + c * 10) / (size.height + 8)) * (size.height + 8) - 4
+                    let x = a * size.width + sin(t * 0.7 + k) * 5
+                    ctx.fill(Path(ellipseIn: CGRect(x: x - d / 2, y: y - d / 2, width: d, height: d)), with: .color(.white.opacity(0.2 + c * 0.3)))
+                }
+            }
+        }
+        .allowsHitTesting(false)
     }
 }
 
@@ -1321,10 +1406,11 @@ struct CodePane: View {
 
 struct IconButton: View {
     let symbol: String
+    var tint = Color.white.opacity(0.6)
     let action: () -> Void
     var body: some View {
         Button(action: action) {
-            Image(systemName: symbol).font(.system(size: 10, weight: .semibold)).foregroundColor(.white.opacity(0.6))
+            Image(systemName: symbol).font(.system(size: 10, weight: .semibold)).foregroundColor(tint)
                 .frame(width: 18, height: 18)
         }
         .buttonStyle(.plain)
@@ -1350,6 +1436,8 @@ struct Root: View {
         Group {
             if store.collapsed { collapsed } else { expanded }
         }
+        .environment(\.christmas, store.christmas)
+        .background { if store.christmas { Snow().clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous)) } }
         .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color(white: 0.05).opacity(0.94)))
         .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Color.white.opacity(0.1), lineWidth: 1))
         .fixedSize()
@@ -1375,6 +1463,8 @@ struct Root: View {
             }
             Spacer()
             if let a = open { IconButton(symbol: "arrow.up.forward.app") { store.focus(a) }.help("Jump to this agent in \(a.appName)") }
+            IconButton(symbol: "snowflake", tint: store.christmas ? rgb(0x9fd8ff) : .white.opacity(0.6)) { store.christmas.toggle() }
+                .help(store.christmas ? "Turn off Christmas mode" : "Turn on Christmas mode")
             IconButton(symbol: store.muted ? "speaker.slash.fill" : "speaker.wave.2.fill") { store.muted.toggle() }
             IconButton(symbol: "chevron.up") { store.collapsed = true }
             IconButton(symbol: "xmark") { NSApp.terminate(nil) }
@@ -1389,6 +1479,7 @@ struct Root: View {
         if let a = open {
             VStack(spacing: 6) {
                 header
+                if store.christmas { FairyLights() }
                 Detail(a: a, store: store)
             }
             .padding(.horizontal, 6).padding(.bottom, 8)
@@ -1400,6 +1491,7 @@ struct Root: View {
     var list: some View {
         VStack(spacing: 6) {
             header
+            if store.christmas { FairyLights() }
             if store.shown.isEmpty {
                 HStack(spacing: 8) {
                     Blob(mood: .idle, color: Color(white: 0.5), seed: 0)
@@ -1411,6 +1503,7 @@ struct Root: View {
             // Rows scroll once they'd run past ~85% of the screen; the panel stays content-sized below that.
             ScrollView(.vertical, showsIndicators: rowsHeight > maxRows) {
                 VStack(spacing: 6) { ForEach(store.shown) { a in Row(a: a, store: store) } }
+                    .padding(.top, store.christmas ? 8 : 0)  // the scroll view would cut the top bot's hat mid-hop
                     .fixedSize(horizontal: false, vertical: true)
                     .background(GeometryReader { g in
                         Color.clear.onAppear { rowsHeight = g.size.height }
@@ -1441,6 +1534,7 @@ struct Root: View {
             IconButton(symbol: "chevron.down") { store.collapsed = false }
         }
         .padding(.leading, 8).padding(.trailing, 6).padding(.vertical, 4)
+        .padding(.top, store.christmas ? 4 : 0)  // room for the hats when a bot hops
         .background(DragHandle())
     }
 }

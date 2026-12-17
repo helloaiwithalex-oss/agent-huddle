@@ -58,6 +58,7 @@ Updating: `git pull && ./install.sh`. Removing: `./uninstall.sh` (takes out ever
 
 - **A card pops up** when a session asks for permission. Allow, Deny, an "Always …" option, or **In VS Code / In Terminal / …** to answer it there instead. If you don't answer in the widget, Claude's normal prompt is still there.
 - **Drag** the window anywhere. The **⌃** in the header shrinks it to a single row. The header's **×** quits the widget until your next login (open it again from `~/Applications`).
+- **❄** in the header turns Christmas mode on or off: Santa hats, fairy lights and a little snow.
 - **↗** brings the session's app to the front (and the exact tab in VS Code).
 - **×** closes the session's tab in VS Code. For Terminal and the desktop app it only removes the bot from the list: other apps can't close their tabs or chats from outside, so close them there and the bot leaves on its own within a few seconds.
 - **No card?** Cards only appear when Claude would ask you anyway. In auto mode or bypass mode it rarely asks: press **Shift+Tab** in Claude Code to cycle back to the default mode. Read-only commands Claude treats as safe (like `ls` or `echo`) and anything you've "always allowed" don't ask either. Asking for a file edit is an easy way to see one.
